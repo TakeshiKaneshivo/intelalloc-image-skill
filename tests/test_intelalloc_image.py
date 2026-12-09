@@ -475,10 +475,9 @@ class RuntimeArgumentTests(unittest.TestCase):
             with self.subTest(preset=preset):
                 self.assertIn(preset, help_text)
         self.assertIn("GPT Image 2: compatibility fallback; no xhigh or max / 兼容备选；不支持 xhigh 或 max", help_text)
-        self.assertIn("GPT Image 2.5 Flare: fast, for everyday generation / 速度快，适合日常生成", help_text)
-        self.assertIn(
-            "GPT Image 2.5 Sunburst: higher-quality generation and editing / 面向更高质量生成与编辑", help_text
-        )
+        self.assertIn("Default when no model is saved / 未保存模型时的默认值: gpt-image-2.6-flare", help_text)
+        self.assertIn("GPT Image 2.6 Flare: fast iteration", help_text)
+        self.assertIn("GPT Image 2.6 Sunburst: detailed generation and editing", help_text)
 
     def test_all_stateful_commands_accept_workbuddy_runtime_arguments(self):
         parser = MODULE.build_parser()
@@ -601,8 +600,8 @@ class HostStateIsolationTests(unittest.TestCase):
 
 
 class ImageModelAndParameterTests(unittest.TestCase):
-    def test_gpt_image_2_5_defaults_and_qualities(self):
-        self.assertEqual(MODULE.DEFAULT_MODEL, "gpt-image-2.5-flare")
+    def test_default_request_settings_and_qualities(self):
+        self.assertEqual(MODULE.normalize_persistent_model(None), "gpt-image-2.6-flare")
         self.assertEqual(MODULE.DEFAULT_SIZE, "auto")
         self.assertEqual(MODULE.DEFAULT_QUALITY, "auto")
         self.assertEqual(MODULE.DEFAULT_PARTIAL_IMAGES, 3)
@@ -786,7 +785,6 @@ class ImageModelAndParameterTests(unittest.TestCase):
         config = {
             "api_key": "test-key",
             "model": "legacy-model",
-            MODULE.MODEL_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.SIZE_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.QUALITY_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
         }
@@ -1341,7 +1339,7 @@ class ImageModelAndParameterTests(unittest.TestCase):
             ],
         )
 
-    def test_legacy_defaults_migrate_once(self):
+    def test_legacy_size_and_quality_migrate_once(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.object(
             MODULE.pathlib.Path, "home", return_value=pathlib.Path(directory)
         ):
@@ -1350,28 +1348,71 @@ class ImageModelAndParameterTests(unittest.TestCase):
                 "default_size": "2048x1152",
                 "default_quality": "medium",
             }
-            self.assertTrue(MODULE.migrate_gpt_image_2_5_defaults(cfg, "codex"))
-            self.assertEqual(cfg["model"], "gpt-image-2.5-flare")
-            self.assertEqual(cfg["default_size"], "auto")
-            self.assertEqual(cfg["default_quality"], "auto")
-            self.assertFalse(MODULE.migrate_gpt_image_2_5_defaults(cfg, "codex"))
-
-    def test_explicit_post_upgrade_model_choice_is_not_migrated_again(self):
-        parser = MODULE.build_parser()
-        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
-            MODULE.pathlib.Path, "home", return_value=pathlib.Path(directory)
-        ):
-            MODULE.save_json_private(
-                MODULE.config_path("codex"),
-                {"model": "gpt-image-2", "default_size": "2048x1152", "default_quality": "medium"},
-            )
-            args = parser.parse_args(["configure", "--runtime-host", "codex", "--model", "gpt-image-2"])
-            self.assertEqual(MODULE.command_configure(args), 0)
-            cfg = MODULE.load_config("codex")
-            MODULE.migrate_gpt_image_2_5_defaults(cfg, "codex")
+            self.assertTrue(MODULE.migrate_legacy_size_and_quality(cfg, "codex"))
             self.assertEqual(cfg["model"], "gpt-image-2")
             self.assertEqual(cfg["default_size"], "auto")
             self.assertEqual(cfg["default_quality"], "auto")
+            self.assertFalse(MODULE.migrate_legacy_size_and_quality(cfg, "codex"))
+
+    def test_request_preserves_saved_models_and_uses_2_6_when_model_is_unset(self):
+        parser = MODULE.build_parser()
+        args = parser.parse_args(["generate", "--runtime-host", "codex", "--prompt", "test"])
+        for model in (None, "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"):
+            with self.subTest(model=model), tempfile.TemporaryDirectory() as directory, mock.patch.object(
+                MODULE.pathlib.Path, "home", return_value=pathlib.Path(directory)
+            ):
+                config = {"api_key": "test-key"}
+                if model:
+                    config["model"] = model
+                MODULE.save_json_private(MODULE.config_path("codex"), config)
+                settings = MODULE.resolve_settings(args, require_key=True)
+                self.assertEqual(settings["model"], model or "gpt-image-2.6-flare")
+                self.assertEqual(MODULE.load_config("codex").get("model"), model)
+
+    def test_configured_2_6_models_are_sent_in_generation_and_json_edits(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            MODULE.pathlib.Path, "home", return_value=pathlib.Path(directory)
+        ), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            root = pathlib.Path(directory)
+            source = root / "source"
+            source.mkdir()
+            image_path = source / "one.png"
+            image_path.write_bytes(b"input")
+            (source / "two.png").write_bytes(b"second input")
+            commands = (
+                ["generate", "--output", str(root / "generated.png")],
+                ["edit", "--input", str(image_path), "--output", str(root / "edited.png")],
+                ["batch-edit", "--input-dir", str(source), "--output-dir", str(root / "batch")],
+            )
+            for host, model, quality in (
+                ("codex", "gpt-image-2.6-flare", "xhigh"),
+                ("workbuddy", "gpt-image-2.6-sunburst", "max"),
+            ):
+                with self.subTest(host=host, model=model), mock.patch.object(
+                    MODULE, "open_request"
+                ) as request, mock.patch.object(MODULE, "read_image_response", return_value=[b"output"]):
+                    runtime = ["--runtime-host", host]
+                    self.assertEqual(MODULE.main([
+                        "configure", *runtime, "--api-key", "test-key",
+                        "--model", model, "--default-quality", quality,
+                    ]), 0)
+                    self.assertEqual(MODULE.load_config(host)["model"], model)
+                    for command in commands:
+                        self.assertEqual(MODULE.main([*command, *runtime, "--prompt", "test"]), 0)
+                    sent = [call.args[0] for call in request.call_args_list]
+                    self.assertEqual([req.full_url for req in sent], [
+                        MODULE.DEFAULT_GENERATIONS_ENDPOINT,
+                        MODULE.DEFAULT_EDITS_ENDPOINT,
+                        MODULE.DEFAULT_EDITS_ENDPOINT,
+                        MODULE.DEFAULT_EDITS_ENDPOINT,
+                    ])
+                    for req in sent:
+                        body = json.loads(req.data)
+                        self.assertEqual(body["model"], model)
+                        self.assertEqual(body["quality"], quality)
+                        if req.full_url == MODULE.DEFAULT_EDITS_ENDPOINT:
+                            self.assertEqual(len(body["images"]), 1)
+                            self.assertTrue(body["images"][0]["image_url"].startswith("data:image/png;base64,"))
 
     def test_incompatible_model_and_quality_do_not_partially_update_config(self):
         parser = MODULE.build_parser()
@@ -1401,7 +1442,6 @@ class ImageModelAndParameterTests(unittest.TestCase):
             "api_key": "test-key",
             "model": "gpt-image-2",
             "default_quality": "xhigh",
-            MODULE.MODEL_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.SIZE_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.QUALITY_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
         }
@@ -1424,7 +1464,6 @@ class ImageModelAndParameterTests(unittest.TestCase):
         config = {
             "api_key": "test-key",
             "model": "gpt-image-2.5-flare",
-            MODULE.MODEL_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.SIZE_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.QUALITY_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
         }
@@ -1439,7 +1478,6 @@ class ImageModelAndParameterTests(unittest.TestCase):
         config = {
             "api_key": "test-key",
             "model": "gpt-image-2.5-flare",
-            MODULE.MODEL_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.SIZE_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
             MODULE.QUALITY_MIGRATION_KEY: MODULE.GPT_IMAGE_2_5_MIGRATION_VERSION,
         }

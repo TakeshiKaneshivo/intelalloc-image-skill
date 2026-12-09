@@ -10,7 +10,7 @@ This repository supports English and Chinese users. Install the skill and talk t
 
 ## IntelAlloc Platform
 
-`intelalloc-image` is built specifically for the IntelAlloc platform. It supports both Codex and WorkBuddy workflows, enabling GPT to call IntelAlloc's GPT Image 2.5 Flare, GPT Image 2.5 Sunburst, and GPT Image 2 models reliably for image generation, image editing, reference-image workflows, and iterative follow-up edits. Codex and WorkBuddy can install the skill independently and keep their local configuration, history, and default output locations separate.
+`intelalloc-image` is built specifically for the IntelAlloc platform. It supports both Codex and WorkBuddy workflows, enabling GPT to call IntelAlloc's GPT Image 2.6 Flare and Sunburst, GPT Image 2.5 Flare and Sunburst, and GPT Image 2 reliably for image generation, image editing, reference-image workflows, and iterative follow-up edits. Codex and WorkBuddy can install the skill independently and keep their local configuration, history, and default output locations separate.
 
 IntelAlloc registration: [https://backend.intelalloc.com/register?promo=JINGGE](https://backend.intelalloc.com/register?promo=JINGGE)
 
@@ -33,7 +33,7 @@ When no save path is specified, Codex and WorkBuddy save uniquely named files us
 After the first successful image in each conversation, the host shows the current model, size, quality, preview count, background, output format, and final image count once. It also states that all seven settings can be changed. For example:
 
 ```text
-Model: GPT Image 2.5 Flare; size: `auto`; quality: `auto`.
+Model: GPT Image 2.6 Flare; size: `auto`; quality: `auto`.
 Preview images: `3`; background: `auto`; output format: `png`; final image count: `1`.
 All of these settings can be changed. To view the available options, enter `help`.
 ```
@@ -205,7 +205,7 @@ Batch edit images in /path/to/source into pixel art style and save outputs to /p
 
 ## Image Model
 
-The default model is `gpt-image-2.5-flare`, optimized for fast everyday generation. Ask to switch to `gpt-image-2.5-sunburst` for higher-quality generation and editing, or explicitly select `gpt-image-2` as a compatibility fallback. Only these three models can be saved as a default. A selected model remains the default for future requests on the current host until changed again.
+When no model is saved, the skill uses `gpt-image-2.6-flare` for fast iteration. Choose `gpt-image-2.6-sunburst` for detailed generation and editing. The previous options, `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, and `gpt-image-2`, are still available. Your model selection is saved on the current host and carries over when you update the skill.
 
 ## Size And Quality
 
@@ -236,7 +236,7 @@ auto, low, medium, high, xhigh, max
 
 GPT Image 2 supports only `auto`, `low`, `medium`, and `high`; `xhigh` and `max` are rejected before an API request.
 
-GPT Image 2.5 supports preview counts `0-3`, backgrounds `auto`, `opaque`, and `transparent`, output formats `png`, `jpeg`, and `webp`, and a final image count `n` from `1-10`. Transparent output requires PNG or WebP. All seven image settings can be changed; increasing the preview count or final image count may increase response size, latency, and cost.
+The skill supports preview counts `0-3`, backgrounds `auto`, `opaque`, and `transparent`, output formats `png`, `jpeg`, and `webp`, and a final image count `n` from `1-10`. Transparent output requires PNG or WebP. All seven image settings can be changed; increasing the preview count or final image count may increase response size, latency, and cost.
 
 When an explicit output file is given, its extension is adjusted to the selected output format. For example, `/tmp/result.png` with `webp` output is saved as `/tmp/result.webp`, and the host prints a warning about the change.
 
@@ -244,8 +244,9 @@ Model characteristics:
 
 ```text
 GPT Image 2 - compatibility fallback; does not support xhigh or max
-GPT Image 2.5 Flare - fast, for everyday generation
-GPT Image 2.5 Sunburst - higher-quality generation and editing
+GPT Image 2.5 Flare and Sunburst - previous-generation options
+GPT Image 2.6 Flare - fast iteration
+GPT Image 2.6 Sunburst - detailed generation and editing
 ```
 
 ## Common Issues

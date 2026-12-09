@@ -4,7 +4,7 @@
 
 # IntelAlloc Image Skill
 
-本 skill 是 IntelAlloc 平臺專用的 Codex 與 WorkBuddy 生圖/改圖工具，用於讓 GPT 在 Codex 或 WorkBuddy 會話中穩定調用 IntelAlloc 的 GPT Image 2.5 Flare、GPT Image 2.5 Sunburst 與 GPT Image 2，完成文本生圖、圖片編輯、參考圖編輯與連續追改等工作流。
+本 skill 是 IntelAlloc 平臺專用的 Codex 與 WorkBuddy 生圖/改圖工具，用於讓 GPT 在 Codex 或 WorkBuddy 會話中穩定調用 IntelAlloc 的 GPT Image 2.6 Flare 與 Sunburst、GPT Image 2.5 Flare 與 Sunburst，以及 GPT Image 2，完成文本生圖、圖片編輯、參考圖編輯與連續追改等工作流。
 
 IntelAlloc 平臺註冊連結：[https://backend.intelalloc.com/register?promo=JINGGE](https://backend.intelalloc.com/register?promo=JINGGE)
 
@@ -83,7 +83,7 @@ macOS WorkBuddy：
 每個工作階段首張圖片成功後，宿主只提示一次目前模型、尺寸、品質、中間預覽圖數量、背景、輸出格式和最終圖片數量，並說明這些參數都可以修改。例如：
 
 ```text
-模型：GPT Image 2.5 Flare；尺寸：`auto`；品質：`auto`。
+模型：GPT Image 2.6 Flare；尺寸：`auto`；品質：`auto`。
 中間預覽圖：3；背景：`auto`；輸出格式：`png`；最終圖片數量：1。
 以上參數均可按需修改；如需查看可用選項，請直接輸入 `help`。
 ```
@@ -186,7 +186,7 @@ INTELALLOC_RUNTIME_MODEL=<目前模型 ID>
 
 ## 圖片模型
 
-預設模型是面向日常快速生成的 `gpt-image-2.5-flare`。需要更高生成和編輯品質時，可以明確要求切換到 `gpt-image-2.5-sunburst`；也可以明確選擇 `gpt-image-2` 作為相容備選。只有這三個模型可儲存為預設模型；模型切換後會保存為目前宿主後續請求的預設模型，直到再次更改。
+未儲存模型時，預設使用適合快速迭代的 `gpt-image-2.6-flare`。需要精細生成或編輯時，可選擇 `gpt-image-2.6-sunburst`。也可以選擇 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst` 或 `gpt-image-2`。模型選擇儲存在目前的宿主，更新 skill 後繼續有效。
 
 ## 尺寸與品質
 
@@ -198,11 +198,11 @@ INTELALLOC_RUNTIME_MODEL=<目前模型 ID>
 
 GPT Image 2 僅支援 `auto`、`low`、`medium`、`high`；`xhigh` 和 `max` 會在傳送 API 請求前被拒絕。
 
-GPT Image 2.5 支援中間預覽圖數量 `0-3`、背景 `auto`、`opaque` 和 `transparent`、輸出格式 `png`、`jpeg` 和 `webp`，以及 `1-10` 張最終圖片。透明背景只能使用 PNG 或 WebP。模型、尺寸、品質、中間預覽圖數量、背景、輸出格式和最終圖片數量這七項參數都可以修改；增加預覽圖數量或最終圖片數量可能增加回應資料量、耗時和費用。
+Skill 支援設定中間預覽圖數量 `0-3`、背景 `auto`、`opaque` 和 `transparent`、輸出格式 `png`、`jpeg` 和 `webp`，以及 `1-10` 張最終圖片。透明背景只能使用 PNG 或 WebP。模型、尺寸、品質、中間預覽圖數量、背景、輸出格式和最終圖片數量這七項參數都可以修改；增加預覽圖數量或最終圖片數量可能增加回應資料量、耗時和費用。
 
 如果明確指定輸出檔案，檔案副檔名會按選擇的輸出格式調整。例如指定 `/tmp/result.png` 並選擇 `webp` 時，實際保存為 `/tmp/result.webp`，宿主會提示這次調整。
 
-模型特點：GPT Image 2（相容備選，不支援 `xhigh` 和 `max`）；GPT Image 2.5 Flare（速度快，適合日常生成）；GPT Image 2.5 Sunburst（面向更高品質生成與編輯）。
+GPT Image 2.6 Flare 適合快速迭代，2.6 Sunburst 適合精細生成與編輯。2.5 Flare 與 Sunburst 仍可選用。GPT Image 2 的品質可設為 `auto`、`low`、`medium` 或 `high`。
 
 如果只想這一次變更尺寸或品質，可以直接說：
 
