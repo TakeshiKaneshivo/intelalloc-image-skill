@@ -28,7 +28,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 DEFAULT_GENERATIONS_ENDPOINT = "https://backend.intelalloc.com/v1/images/generations"
 DEFAULT_EDITS_ENDPOINT = "https://backend.intelalloc.com/v1/images/edits"
-DEFAULT_MODEL = "gpt-image-2.5-flare"
+DEFAULT_MODEL = "gpt-image-2.6-flare"
 DEFAULT_SIZE = "auto"
 DEFAULT_QUALITY = "auto"
 DEFAULT_PARTIAL_IMAGES = 3
@@ -74,6 +74,8 @@ COMMON_SIZE_LABELS = (
 )
 SUPPORTED_QUALITIES = {"auto", "low", "medium", "high", "xhigh", "max"}
 PERSISTENT_MODELS = {
+    DEFAULT_MODEL,
+    "gpt-image-2.6-sunburst",
     "gpt-image-2.5-flare",
     "gpt-image-2.5-sunburst",
     "gpt-image-2",
@@ -86,7 +88,6 @@ MIN_IMAGE_PIXELS = 655_360
 MAX_IMAGE_PIXELS = 8_294_400
 MAX_IMAGE_ASPECT_RATIO = 3
 GPT_IMAGE_2_5_MIGRATION_VERSION = 1
-MODEL_MIGRATION_KEY = "gpt_image_2_5_model_migration"
 SIZE_MIGRATION_KEY = "gpt_image_2_5_size_migration"
 QUALITY_MIGRATION_KEY = "gpt_image_2_5_quality_migration"
 
@@ -144,9 +145,11 @@ Edit protocol / 编辑协议:
   JSON uses images[].image_url; multipart uses image[] / JSON 使用 images[].image_url；multipart 使用 image[]
 
 Models / 模型:
+  Default when no model is saved / 未保存模型时的默认值: {default_model}
+  GPT Image 2.6 Flare: fast iteration / 适合快速迭代
+  GPT Image 2.6 Sunburst: detailed generation and editing / 适合精细生成与编辑
+  GPT Image 2.5 Flare and Sunburst: previous-generation options / 上一代选项
   GPT Image 2: compatibility fallback; no xhigh or max / 兼容备选；不支持 xhigh 或 max
-  GPT Image 2.5 Flare: fast, for everyday generation / 速度快，适合日常生成
-  GPT Image 2.5 Sunburst: higher-quality generation and editing / 面向更高质量生成与编辑
 
 API key / API key:
   Automatic credentials are checked for eligible Codex or WorkBuddy GPT runtimes.
@@ -168,6 +171,7 @@ Diagnostics / 诊断:
   show-config            Show settings with a masked key / 查看脱敏配置
   last                   Show the latest output / 查看最近图片
 """.format(
+    default_model=DEFAULT_MODEL,
     default_size=DEFAULT_SIZE,
     sizes="\n".join(
         "    {0} - {1} / {2}".format(size, zh_label, en_label)
@@ -720,14 +724,9 @@ def migration_complete(cfg: Dict[str, Any], key: str) -> bool:
     return cfg.get(key) == GPT_IMAGE_2_5_MIGRATION_VERSION
 
 
-def migrate_gpt_image_2_5_defaults(cfg: Dict[str, Any], runtime_host: str) -> bool:
-    """Migrate legacy built-in defaults once without overriding later explicit choices."""
+def migrate_legacy_size_and_quality(cfg: Dict[str, Any], runtime_host: str) -> bool:
+    """Apply the 2.5 size and quality defaults to legacy configs once."""
     changed = False
-    if not migration_complete(cfg, MODEL_MIGRATION_KEY):
-        if string_value(cfg.get("model")) == "gpt-image-2":
-            cfg["model"] = DEFAULT_MODEL
-        cfg[MODEL_MIGRATION_KEY] = GPT_IMAGE_2_5_MIGRATION_VERSION
-        changed = True
     if not migration_complete(cfg, SIZE_MIGRATION_KEY):
         if string_value(cfg.get("default_size")) == "2048x1152":
             cfg["default_size"] = DEFAULT_SIZE
@@ -769,7 +768,7 @@ def resolve_settings(args: argparse.Namespace, require_key: bool) -> Dict[str, A
     if normalize_configured_endpoints(cfg):
         save_json_private(config_path(runtime["host"]), cfg)
     if require_key:
-        migrate_gpt_image_2_5_defaults(cfg, runtime["host"])
+        migrate_legacy_size_and_quality(cfg, runtime["host"])
     configured_candidates = (
         getattr(args, "api_key", None),
         os.environ.get("INTELALLOC_API_KEY"),
@@ -1632,7 +1631,6 @@ def command_configure(args: argparse.Namespace) -> int:
     cfg["edits_endpoint"] = target_edits_endpoint
     if args.model is not None:
         cfg["model"] = target_model
-        cfg[MODEL_MIGRATION_KEY] = GPT_IMAGE_2_5_MIGRATION_VERSION
     if args.user_agent is not None:
         cfg["user_agent"] = args.user_agent.strip() or build_default_user_agent()
     if args.edit_protocol is not None:

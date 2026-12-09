@@ -183,7 +183,7 @@ REQUEST_N=1
 ```
 
 ```text
-REQUEST_MODEL=gpt-image-2.5-flare
+REQUEST_MODEL=gpt-image-2.6-flare
 REQUEST_SIZE=auto
 REQUEST_QUALITY=auto
 ```
@@ -389,7 +389,7 @@ configuration, history, and default output directories.
 
 ## Image Model
 
-The default model is `gpt-image-2.5-flare` for fast everyday generation. Ask to switch to `gpt-image-2.5-sunburst` for quality-focused generation and editing, or explicitly choose `gpt-image-2` as a compatibility fallback. Only these three models can be saved as defaults. The selected model remains the default for future requests on the current host until changed again.
+When no model is saved, the skill uses `gpt-image-2.6-flare` for fast iteration. Choose `gpt-image-2.6-sunburst` for detailed generation and editing. The previous options, `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, and `gpt-image-2`, are still available. Your model selection is saved on the current host and carries over when you update the skill.
 
 The first successful image in each conversation shows the current model, size, quality, preview count, background, output format, and final image count once. It also states that all seven settings can be changed and points the user to `help` for available options.
 
@@ -427,8 +427,9 @@ Model characteristics:
 
 ```text
 GPT Image 2 - compatibility fallback; does not support xhigh or max
-GPT Image 2.5 Flare - fast, for everyday generation
-GPT Image 2.5 Sunburst - higher-quality generation and editing
+GPT Image 2.5 Flare and Sunburst - previous-generation options
+GPT Image 2.6 Flare - fast iteration
+GPT Image 2.6 Sunburst - detailed generation and editing
 ```
 
 You can also use `auto` or a custom `WIDTHxHEIGHT`. Each edge must be at most 3840px and a multiple of 16px, the aspect ratio must not exceed 3:1, and total pixels must be 655,360 through 8,294,400.
@@ -495,10 +496,7 @@ Invalid saved model:
 Unsupported persistent model: ...
 ```
 
-The local configuration contains a model that is no longer allowed. Choose one of
-`gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, or `gpt-image-2` with
-`configure --model`, then retry the request. The skill does not silently replace
-the saved model.
+The saved model is invalid. Run `configure --model` with one of the supported model IDs listed in the error, then retry the request.
 
 For any generation/editing request failure, the current host should show the returned failure reason first, then remind the user to retry or try again later. It should not claim an image was saved or attempt another image operation unless the user asks.
 
@@ -735,7 +733,7 @@ macOS 和 Linux 路径示例：
 
 ### 图片模型
 
-默认模型是面向日常快速生成的 `gpt-image-2.5-flare`。需要更高生成和编辑质量时，可以明确要求切换到 `gpt-image-2.5-sunburst`；也可以明确选择 `gpt-image-2` 作为兼容备选。只有这三个模型可保存为默认模型；模型切换后会保存为当前宿主后续请求的默认模型，直到再次更改。
+未保存模型时，默认使用适合快速迭代的 `gpt-image-2.6-flare`。需要精细生成或编辑时，可选择 `gpt-image-2.6-sunburst`。也可以选择 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst` 或 `gpt-image-2`。模型选择保存在当前宿主，更新 skill 后继续有效。
 
 ### 尺寸和质量
 
@@ -760,14 +758,15 @@ macOS 和 Linux 路径示例：
 
 GPT Image 2 仅支持 `auto`、`low`、`medium`、`high`；`xhigh` 和 `max` 会在发送接口请求前被拒绝。
 
-GPT Image 2.5 支持中间预览图数量 `0-3`、背景 `auto`、`opaque` 和 `transparent`、输出格式 `png`、`jpeg` 和 `webp`，以及 `1-10` 张最终图片。透明背景只能使用 PNG 或 WebP。模型、尺寸、质量、中间预览图数量、背景、输出格式和最终图片数量这七项参数都可以修改；增加预览图数量或最终图片数量可能增加响应数据量、耗时和费用。
+Skill 支持设置中间预览图数量 `0-3`、背景 `auto`、`opaque` 和 `transparent`、输出格式 `png`、`jpeg` 和 `webp`，以及 `1-10` 张最终图片。透明背景只能使用 PNG 或 WebP。模型、尺寸、质量、中间预览图数量、背景、输出格式和最终图片数量这七项参数都可以修改；增加预览图数量或最终图片数量可能增加响应数据量、耗时和费用。
 
 模型特点：
 
 ```text
 GPT Image 2 - 兼容备选，不支持 xhigh 或 max
-GPT Image 2.5 Flare - 速度快，适合日常生成
-GPT Image 2.5 Sunburst - 面向更高质量生成与编辑
+GPT Image 2.5 Flare 和 Sunburst - 上一代选项
+GPT Image 2.6 Flare - 适合快速迭代
+GPT Image 2.6 Sunburst - 适合精细生成与编辑
 ```
 
 明确指定输出文件时，扩展名会按选择的输出格式调整。例如指定 `/tmp/result.png` 并选择 `webp` 时，实际保存为 `/tmp/result.webp`，宿主会提示这次调整。
@@ -790,7 +789,7 @@ GPT Image 2.5 Sunburst - 面向更高质量生成与编辑
 
 生成或编辑成功后，当前宿主会在会话里直接展示输出图片，并提供指向完整实际保存目录的可点击链接。批量编辑时，会展示生成图片列表和一个指向完整批次目录的链接。
 
-每个 Codex 或 WorkBuddy 会话仅在首张成功图片后提示一次当前模型、尺寸、质量、中间预览图数量、背景、输出格式和最终图片数量，并说明这些参数都可以修改；然后提示用户输入 `help` 查看可用选项。中文请求示例：`模型：GPT Image 2.5 Flare；尺寸：auto；质量：auto；中间预览图：3；背景：auto；输出格式：png；最终图片数量：1。以上参数均可按需修改；如需查看可用选项，请输入 help。` 英文请求使用对应英文提示。该提示不会写入配置或历史，同一会话后续成功图片不再重复。
+每个 Codex 或 WorkBuddy 会话仅在首张成功图片后提示一次当前模型、尺寸、质量、中间预览图数量、背景、输出格式和最终图片数量，并说明这些参数都可以修改；然后提示用户输入 `help` 查看可用选项。中文请求示例：`模型：GPT Image 2.6 Flare；尺寸：auto；质量：auto；中间预览图：3；背景：auto；输出格式：png；最终图片数量：1。以上参数均可按需修改；如需查看可用选项，请输入 help。` 英文请求使用对应英文提示。该提示不会写入配置或历史，同一会话后续成功图片不再重复。
 
 ### 常见问题
 
@@ -801,7 +800,7 @@ GPT Image 2.5 Sunburst - 面向更高质量生成与编辑
 - HTTP 502：后端或上游服务暂时不可用，稍后重试。
 - Cloudflare 1010 / 403：运行 `show-config` 确认自动生成的 User-Agent 后重试；如果仍失败，需要后端放行该 API 客户端。
 - 参考图超过 16 张：缩小图片范围，或明确让当前宿主只取 16 张。
-- 保存的模型无效：使用 `configure --model` 选择 `gpt-image-2.5-flare`、`gpt-image-2.5-sunburst` 或 `gpt-image-2` 后重试；skill 不会静默替换已保存的模型。
+- 保存的模型无效时，从错误提示中选择一个受支持的模型 ID，通过 `configure --model` 保存后重试。
 
 请求失败时，当前宿主会先显示返回的失败原因，再提醒你重试或稍后再试，不会声称图片已保存，也不会继续做其它图片操作。API 返回的错误正文会保持原文；批量编辑失败时，会保留已经完成的输出和 `partial` 历史记录，并报告失败的输入。
 

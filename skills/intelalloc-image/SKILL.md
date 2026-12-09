@@ -41,13 +41,13 @@ Answer in the user's language and use ordinary language. A normal help reply sho
 - process images in a folder one by one; and
 - choose the model, size, quality, preview count, background, output format, final image count, and save location when the user asks.
 
-Explain that the default uses GPT Image 2.5 Flare with automatic size and quality selection, and that results are automatically saved in a host-specific folder under `IntelAlloc` when no location is provided. Tell the user they can simply say where to save a file or folder. Explain that an eligible GPT-series runtime credential is tried automatically; if it cannot be used, ask the user to provide an IntelAlloc GPT-series API key.
+Explain that GPT Image 2.6 Flare is used when no model is saved, with automatic size and quality selection by default, and that results are automatically saved in a host-specific folder under `IntelAlloc` when no location is provided. Tell the user they can simply say where to save a file or folder. Explain that an eligible GPT-series runtime credential is tried automatically; if it cannot be used, ask the user to provide an IntelAlloc GPT-series API key.
 
 Do not show command names, command-line flags, Python code, API endpoints, internal configuration paths, or raw help output in an ordinary help reply. Only provide CLI details when the user explicitly asks for developer, scripting, or command-line usage. Do not run configuration, diagnostics, generation, editing, or any other state-changing command for a help request alone.
 
 ## Defaults
 
-- Model: `gpt-image-2.5-flare`
+- Model when no model is saved: `gpt-image-2.6-flare`
 - Generation endpoint: `https://backend.intelalloc.com/v1/images/generations`
 - Edit endpoint: `https://backend.intelalloc.com/v1/images/edits`
 - Default size: `auto`
@@ -146,7 +146,17 @@ Set the persistent edit protocol with `configure --edit-protocol json` or
 request is not automatically resent as multipart, so one user request never
 silently becomes two billable requests.
 
-When the user explicitly asks to switch to GPT Image 2.5 Flare, GPT Image 2.5 Sunburst, or GPT Image 2, persist that choice for the current host with `configure --model <model-id>` before continuing the image request. Persist only `gpt-image-2.5-flare`, `gpt-image-2.5-sunburst`, or `gpt-image-2`. Do not change the persisted model merely because a prompt benefits from a different model. Flare is the default speed-oriented model, Sunburst is the quality-oriented model, and GPT Image 2 is a compatibility fallback that users may choose explicitly.
+When the user explicitly asks to switch models, map the model name to its ID and persist it for the current host with `configure --model <model-id>` before continuing the image request. Accept these models:
+
+| Model | ID |
+| --- | --- |
+| GPT Image 2.6 Flare | `gpt-image-2.6-flare` |
+| GPT Image 2.6 Sunburst | `gpt-image-2.6-sunburst` |
+| GPT Image 2.5 Flare | `gpt-image-2.5-flare` |
+| GPT Image 2.5 Sunburst | `gpt-image-2.5-sunburst` |
+| GPT Image 2 | `gpt-image-2` |
+
+Use 2.6 Flare for fast iteration when no model is saved. Describe 2.6 Sunburst as the option for detailed generation and editing. Keep using the saved model until the user asks to switch.
 
 Never change or override model, size, quality, preview count, background, output format, or final image count unless the user explicitly asks. For ordinary requests, omit request overrides so local defaults are used. A size may be `auto` or any valid custom `WIDTHxHEIGHT` value. GPT Image 2 supports only `auto`, `low`, `medium`, and `high` quality; do not send `xhigh` or `max` for that model. When a request starts, read all `REQUEST_*` image settings from the CLI.
 
@@ -299,7 +309,7 @@ For batch output, show one clickable link for the complete batch directory.
 
 For the first successful image result in a Codex or WorkBuddy conversation only, show all seven active image settings, state that all seven can be changed, and tell the user to enter `help` for available options. Do not repeat detailed size or quality lists in this first-success reminder. Flare and Sunburst support `low`, `medium`, `high`, `xhigh`, and `max`; GPT Image 2 supports only `low`, `medium`, and `high` in addition to `auto`.
 
-Use the full official name without a positioning parenthesis for the active model: `GPT Image 2.5 Flare`, `GPT Image 2.5 Sunburst`, or `GPT Image 2`. Do not mention alternative models in this first-success reminder; the complete model list and positioning information are available through `help`.
+Use only the active model’s full name from the model table in this reminder.
 
 English template:
 
