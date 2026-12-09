@@ -1,6 +1,6 @@
 ---
 name: intelalloc-image
-description: Generate and edit images through the IntelAlloc image API from Codex or WorkBuddy. Use when the user asks to create images, generate pictures, edit images, modify an uploaded or local image, use reference images, process an image directory, batch-edit images, configure IntelAlloc API keys, change default image size or quality, ask for IntelAlloc image help or usage guidance, continue from the previous generated image, or troubleshoot IntelAlloc image generation/editing from Codex or WorkBuddy.
+description: Generate and edit images through the IntelAlloc image API from Codex or WorkBuddy. Use for image generation and editing, reference images, batch editing, continuing from the last image, configuring IntelAlloc credentials or image defaults, checking or installing IntelAlloc skill updates, and troubleshooting IntelAlloc image requests.
 ---
 
 # IntelAlloc Image
@@ -28,6 +28,14 @@ Install the extracted `intelalloc-image` folder in the host-specific skill direc
 - WorkBuddy on macOS: `~/.workbuddy-ai/skills/intelalloc-image`
 
 Linux is supported here for Codex only.
+
+## Skill Updates
+
+After a successful image command, the installed CLI checks for new releases at most once per host every 24 hours. If the command reports `SKILL_UPDATE_AVAILABLE=<version>`, show the image result as usual, mention the available version, and ask whether the user wants to install it.
+
+When the user asks to check for an update, run `check-update`. Report the installed version and any available version, then ask before installing. Run `update --version <version>` only after the user confirms the specific version shown. If the release changes before installation, present the new version for confirmation. If installation succeeds, tell the user to refresh or restart the host.
+
+Pass `--runtime-host workbuddy` to both update commands in WorkBuddy. Run the installed CLI by absolute path from a working directory outside the skill folder.
 
 ## Help
 

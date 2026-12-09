@@ -136,6 +136,15 @@ WorkBuddy integrations on Windows and macOS use the corresponding `.workbuddy-ai
 
 Restart or refresh Codex or WorkBuddy after installation.
 
+### Skill Updates
+
+Starting with v1.4, the installed skill checks GitHub Releases after successful image requests, at most once every 24 hours per host. It asks for your confirmation before installing a named version. You can also ask “Check for an IntelAlloc skill update” at any time. Refresh or restart the current host after installing an update.
+
+If you have a version older than v1.4, install the new package manually once to enable update checks. Your saved model, API key, image history, and output files carry over.
+
+[GitHub Releases](https://github.com/TakeshiKaneshivo/intelalloc-image-skill/releases)
+
+
 ## Common Prompts
 
 Without a specified save path, Codex saves generated and edited images under `~/Pictures/IntelAlloc/Codex`, while WorkBuddy uses `~/Pictures/IntelAlloc/WorkBuddy`; batch edits use a unique subdirectory there. A user-provided file path or directory always takes precedence.

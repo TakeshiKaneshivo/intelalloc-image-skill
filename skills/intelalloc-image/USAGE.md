@@ -22,6 +22,19 @@ Then generate an image directly, or configure a local key if an automatic runtim
 Use IntelAlloc to generate a futuristic city at night and save it to D:\out\city.png
 ```
 
+## Skill Updates
+
+Starting with v1.4, the installed skill checks GitHub Releases after successful image requests, at most once every 24 hours per host. It shows the version before asking whether to install it. Say “Check for an IntelAlloc skill update” to check immediately.
+
+Use the installed script’s absolute path and run from outside the skill folder. Replace `<version>` with the release you confirmed. In WorkBuddy, add `--runtime-host workbuddy` to both commands.
+
+```bash
+python3 "<installed-skill-path>/scripts/intelalloc_image.py" check-update
+python3 "<installed-skill-path>/scripts/intelalloc_image.py" update --version <version>
+```
+
+Refresh or restart the current host after updating. The API key, model choice, history, and saved images carry over. Install v1.4 or later manually once if your version predates update checks.
+
 ## Help
 
 Ask Codex or WorkBuddy naturally for IntelAlloc image help. A customer-facing answer should use plain language to describe creating images, editing images, using references, continuing from the latest result, batch processing, all configurable image settings, and save locations. It should not expose command names, flags, Python code, API endpoints, or internal configuration paths.
@@ -546,6 +559,19 @@ macOS WorkBuddy：`~/.workbuddy-ai/skills/intelalloc-image`
 直接运行 CLI 命令时，Windows 使用 `python`，macOS 或 Linux 使用 `python3`。
 
 如果你下载的是 `intelalloc-image-release.zip`，解压后把得到的 `intelalloc-image` 文件夹放到上面的目录。安装后重启或刷新 Codex 或 WorkBuddy。
+
+### 技能更新
+
+从 v1.4 起，已安装的 skill 会在图片请求成功后检查 GitHub Releases，每个宿主 24 小时内最多自动检查一次。发现新版时会显示版本号，等你确认后才安装。也可以说“检查 IntelAlloc skill 更新”，立即检查。
+
+使用已安装脚本的绝对路径，从 skill 安装目录之外运行。Windows 用 `python`，macOS 或 Linux 用 `python3`。将 `<version>` 替换为你确认的版本。WorkBuddy 的两个命令都要加上 `--runtime-host workbuddy`。
+
+```bash
+python3 "<已安装的 skill 路径>/scripts/intelalloc_image.py" check-update
+python3 "<已安装的 skill 路径>/scripts/intelalloc_image.py" update --version <version>
+```
+
+更新后刷新或重启当前宿主。API key、模型选择、历史和已保存的图片会保留。早于 v1.4 的版本需要手动安装一次新版才能启用检查。
 
 ### 帮助
 
