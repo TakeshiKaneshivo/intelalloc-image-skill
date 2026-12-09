@@ -1,14 +1,17 @@
 import argparse
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import pathlib
+import stat
 import sys
 import tempfile
 import types
 import urllib.error
 import unittest
+import zipfile
 from unittest import mock
 
 
@@ -1490,6 +1493,181 @@ class ImageModelAndParameterTests(unittest.TestCase):
         self.assertEqual(config["model"], "gpt-image-2.5-flare")
         request.assert_called_once()
         self.assertEqual(request.call_args.args[1]["model"], "unavailable-model")
+
+
+class SkillUpdateTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = pathlib.Path(temporary.name)
+        for patch in (
+            mock.patch.object(pathlib.Path, "home", return_value=self.home),
+            mock.patch.dict(MODULE.os.environ, {}, clear=True),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.codex = self.make_installation("codex")
+        self.workbuddy = self.make_installation("workbuddy")
+        script = mock.patch.object(MODULE, "__file__", str(self.codex / "scripts/intelalloc_image.py"))
+        script.start()
+        self.addCleanup(script.stop)
+        self.tag = "v1.10"
+        self.url = (
+            "https://github.com/" + MODULE.UPDATE_REPOSITORY + "/releases/download/v1.10/intelalloc-image-v1.10.zip"
+        )
+
+    def make_installation(self, host):
+        state = MODULE.config_dir(host)
+        directory = state.parent / "skills/intelalloc-image"
+        directory.mkdir(parents=True)
+        (directory / "VERSION").write_text("v1.4\n", encoding="utf-8")
+        MODULE.save_json_private(state / "config.json", {"model": "gpt-image-2", "api_key": "private"})
+        MODULE.save_json_private(state / "history.json", {"items": ["saved"]})
+        return directory
+
+    def package(self, *, version=None, extra=None):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name in ("SKILL.md", "USAGE.md", "agents/openai.yaml", "scripts/intelalloc_image.py"):
+                archive.writestr("intelalloc-image/" + name, "updated file")
+            archive.writestr("intelalloc-image/VERSION", version or self.tag)
+            if extra:
+                archive.writestr(extra, "unsafe")
+        return buffer.getvalue()
+
+    def run_cli(self, *args):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = MODULE.main(args)
+        return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_daily_check_runs_after_successful_image_and_manual_check_bypasses_cache(self):
+        with mock.patch.object(MODULE, "command_generate", return_value=0) as generate, mock.patch.object(
+            MODULE, "latest_skill_release", return_value=(self.tag, self.url, "unused")
+        ) as latest, mock.patch.object(MODULE.time, "time", return_value=100000) as now:
+            args = ("generate", "--runtime-host", "codex", "--prompt", "example")
+            status, _, notice = self.run_cli(*args)
+            self.assertEqual(status, 0)
+            generate.assert_called_once()
+            self.assertIn("SKILL_UPDATE_AVAILABLE=v1.10", notice)
+            self.assertEqual(self.run_cli(*args), (0, "", ""))
+            latest.assert_called_once()
+            status, result, _ = self.run_cli("check-update", "--runtime-host", "codex")
+            self.assertEqual(status, 0)
+            self.assertIn("SKILL_VERSION=v1.4", result)
+            self.assertIn("SKILL_UPDATE_AVAILABLE=v1.10", result)
+            self.assertEqual(latest.call_count, 2)
+            now.return_value += MODULE.UPDATE_CHECK_INTERVAL
+            self.assertIn("SKILL_UPDATE_AVAILABLE=v1.10", self.run_cli(*args)[2])
+            self.assertEqual(latest.call_count, 3)
+            self.assertEqual(MODULE.skill_version(self.codex), "v1.4")
+
+    def test_same_and_older_releases_do_not_notify(self):
+        for tag in ("v1.4", "v1.3"):
+            with self.subTest(tag=tag), mock.patch.object(MODULE, "latest_skill_release", return_value=(tag, "", "")):
+                status, output, _ = self.run_cli("check-update", "--runtime-host", "codex")
+                self.assertEqual(status, 0)
+                self.assertIn("SKILL_UPDATE_STATUS=up-to-date", output)
+
+    def test_offline_and_rate_limit_do_not_fail_image_requests(self):
+        for error, message in (
+            (urllib.error.URLError("offline"), "Could not reach GitHub"),
+            (urllib.error.HTTPError(MODULE.LATEST_RELEASE_URL, 429, "rate limited", {}, None), "HTTP 429"),
+        ):
+            with self.subTest(error=error), mock.patch.object(
+                MODULE, "command_generate", return_value=0
+            ), mock.patch.object(
+                MODULE.urllib.request, "urlopen", side_effect=error
+            ) as urlopen, mock.patch.object(MODULE.time, "time", return_value=100000) as now:
+                status, _, stderr = self.run_cli("check-update", "--runtime-host", "codex")
+                self.assertEqual(status, 2)
+                self.assertIn(message, stderr)
+                now.return_value += MODULE.UPDATE_CHECK_INTERVAL
+                image_args = ("generate", "--runtime-host", "codex", "--prompt", "example")
+                self.assertEqual(self.run_cli(*image_args), (0, "", ""))
+                self.assertEqual(self.run_cli(*image_args), (0, "", ""))
+                self.assertEqual(urlopen.call_count, 2)
+
+    def test_release_metadata_requires_the_official_asset_and_sha256(self):
+        checksum = "a" * 64
+        asset = {
+            "name": "intelalloc-image-v1.10.zip",
+            "browser_download_url": self.url,
+            "digest": "sha256:" + checksum,
+        }
+        release = {"tag_name": self.tag, "draft": False, "prerelease": False, "assets": [asset]}
+        with mock.patch.object(MODULE, "github_update_bytes", return_value=json.dumps(release).encode()) as fetch:
+            self.assertEqual(MODULE.latest_skill_release(), (self.tag, self.url, checksum))
+            fetch.assert_called_once_with(MODULE.LATEST_RELEASE_URL, 1024 * 1024, metadata=True)
+        for invalid in ({"digest": None}, {"browser_download_url": "https://example.test/skill.zip"}):
+            release["assets"] = [dict(asset, **invalid)]
+            with mock.patch.object(MODULE, "github_update_bytes", return_value=json.dumps(release).encode()):
+                with self.assertRaises(MODULE.UpdateError):
+                    MODULE.latest_skill_release()
+
+    def test_update_only_downloads_confirmed_current_version(self):
+        with mock.patch.object(MODULE, "latest_skill_release", return_value=(self.tag, self.url, "")), mock.patch.object(
+            MODULE, "github_update_bytes"
+        ) as download:
+            status, _, stderr = self.run_cli("update", "--version", "v1.9", "--runtime-host", "codex")
+        self.assertEqual(status, 2)
+        self.assertIn("Confirm that version", stderr)
+        download.assert_not_called()
+
+    def test_successful_update_preserves_other_host_and_local_state(self):
+        data = self.package()
+        original = {
+            path: path.read_bytes()
+            for host in ("codex", "workbuddy")
+            for path in (MODULE.config_path(host), MODULE.history_path(host))
+        }
+        with mock.patch.object(
+            MODULE, "latest_skill_release", return_value=(self.tag, self.url, hashlib.sha256(data).hexdigest())
+        ), mock.patch.object(MODULE, "github_update_bytes", return_value=data) as download:
+            self.assertEqual(self.run_cli("update", "--version", self.tag, "--runtime-host", "workbuddy")[0], 2)
+            download.assert_not_called()
+            with mock.patch.object(MODULE, "__file__", str(self.workbuddy / "scripts/intelalloc_image.py")):
+                status, output, _ = self.run_cli("update", "--version", self.tag, "--runtime-host", "workbuddy")
+            download.assert_called_once_with(self.url, MODULE.MAX_UPDATE_BYTES)
+        self.assertEqual(status, 0)
+        self.assertIn("SKILL_UPDATED=v1.10", output)
+        self.assertEqual(MODULE.skill_version(self.codex), "v1.4")
+        self.assertEqual(MODULE.skill_version(self.workbuddy), self.tag)
+        for path, content in original.items():
+            self.assertEqual(path.read_bytes(), content)
+
+    def test_bad_checksum_and_unsafe_packages_leave_installation_untouched(self):
+        symlink = zipfile.ZipInfo("intelalloc-image/unsafe")
+        symlink.create_system = 3
+        symlink.external_attr = (stat.S_IFLNK | 0o777) << 16
+        good = self.package()
+        cases = (
+            ("checksum", good, "0" * 64),
+            ("ZIP", b"invalid", None),
+            ("version", self.package(version="v1.9"), None),
+            ("unsafe", self.package(extra="intelalloc-image/../../escape"), None),
+            ("symlink", self.package(extra=symlink), None),
+        )
+        for name, data, digest in cases:
+            with self.subTest(name=name), mock.patch.object(
+                MODULE, "latest_skill_release", return_value=(self.tag, self.url, digest or hashlib.sha256(data).hexdigest())
+            ), mock.patch.object(MODULE, "github_update_bytes", return_value=data):
+                self.assertEqual(self.run_cli("update", "--version", self.tag, "--runtime-host", "codex")[0], 2)
+                self.assertEqual(MODULE.skill_version(self.codex), "v1.4")
+
+    def test_failed_swap_restores_original_installation(self):
+        real_replace = MODULE.os.replace
+
+        def fail_staged_swap(source, target):
+            if target == self.codex and source.name == "intelalloc-image":
+                raise PermissionError("file in use")
+            return real_replace(source, target)
+
+        with mock.patch.object(MODULE.os, "replace", side_effect=fail_staged_swap):
+            with self.assertRaises(PermissionError):
+                MODULE.replace_installed_skill(self.codex, self.package(), self.tag)
+        self.assertEqual(MODULE.skill_version(self.codex), "v1.4")
+        self.assertEqual(list(self.codex.parent.glob(".intelalloc-image-update-*")), [])
 
 
 if __name__ == "__main__":

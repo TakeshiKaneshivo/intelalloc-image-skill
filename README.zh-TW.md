@@ -74,6 +74,14 @@ macOS WorkBuddy：
 
 安裝後重啟或刷新 Codex 或 WorkBuddy。
 
+### 技能更新
+
+從 v1.4 起，已安裝的 skill 會在圖片請求成功後檢查 GitHub Releases，每個宿主 24 小時內最多自動檢查一次。發現新版時會顯示版本號，等你確認後才安裝。你也可以隨時說「檢查 IntelAlloc skill 更新」。安裝後重新整理或重新啟動目前的宿主。
+
+早於 v1.4 的版本需要手動安裝一次新版才能啟用檢查。更新會保留已選模型、API key、歷史記錄和生成的圖片。
+
+[GitHub Releases](https://github.com/TakeshiKaneshivo/intelalloc-image-skill/releases)
+
 ## 幫助
 
 直接對 Codex 或 WorkBuddy 說“IntelAlloc 圖片幫助”，或自然地詢問“可以生成與修改哪些圖片”“預設品質是多少”“圖片會保存到哪裡”。普通回覆會用中文說明生成、改圖、參考圖、批次處理、尺寸品質與保存位置，不要求用戶記憶命令，也不會展示內部路徑或密鑰配置命令。

@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import dataclasses
 import datetime as _dt
+import hashlib
+import http.client
+import io
 import json
 import mimetypes
 import os
@@ -14,7 +18,9 @@ import pathlib
 import platform
 import random
 import re
+import shutil
 import ssl
+import stat
 import sys
 import tempfile
 import time
@@ -23,6 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 
@@ -36,6 +43,12 @@ DEFAULT_BACKGROUND = "auto"
 DEFAULT_OUTPUT_FORMAT = "png"
 DEFAULT_N = 1
 DEFAULT_EDIT_PROTOCOL = "json"
+UPDATE_REPOSITORY = "TakeshiKaneshivo/intelalloc-image-skill"
+LATEST_RELEASE_URL = "https://api.github.com/repos/" + UPDATE_REPOSITORY + "/releases/latest"
+UPDATE_CHECK_INTERVAL = 24 * 60 * 60
+UPDATE_TIMEOUT_SECONDS = 3
+MAX_UPDATE_BYTES = 10 * 1024 * 1024
+SKILL_NAME = "intelalloc-image"
 SUPPORTED_ENDPOINT_SCHEMES = {"http", "https"}
 SUPPORTED_EDIT_PROTOCOLS = {"json", "multipart"}
 CODEX_CLI_VERSION = "0.77.0"
@@ -170,6 +183,11 @@ Output / 保存:
 Diagnostics / 诊断:
   show-config            Show settings with a masked key / 查看脱敏配置
   last                   Show the latest output / 查看最近图片
+
+Skill updates / 技能更新:
+  check-update           Check GitHub for a release now / 立即检查新版
+  update --version vX.Y  Install the version you confirmed / 安装已确认的版本
+  Image commands check daily / 使用图片命令时，每天检查一次
 """.format(
     default_model=DEFAULT_MODEL,
     default_size=DEFAULT_SIZE,
@@ -321,6 +339,233 @@ def load_config(runtime_host: str = "unknown") -> Dict[str, Any]:
     if not isinstance(cfg, dict):
         return {}
     return cfg
+
+
+class UpdateError(CliError):
+    """An update check or installation could not be completed."""
+
+
+def version_number(tag: Any) -> Tuple[int, int, int]:
+    if not isinstance(tag, str):
+        raise UpdateError("GitHub did not return a release version.")
+    match = re.fullmatch(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:\.(0|[1-9][0-9]{0,5}))?", tag)
+    if not match:
+        raise UpdateError("Expected a stable version such as v1.4 or v1.4.1.")
+    major, minor, patch = match.groups(default="0")
+    return int(major), int(minor), int(patch)
+
+
+def skill_version(directory: pathlib.Path) -> str:
+    try:
+        tag = (directory / "VERSION").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as exc:
+        raise UpdateError("Could not read the skill version.") from exc
+    version_number(tag)
+    return tag
+
+
+def github_update_bytes(url: str, limit: int, *, metadata: bool = False) -> bytes:
+    headers = {"User-Agent": "intelalloc-image-update"}
+    if metadata:
+        headers["Accept"] = "application/vnd.github+json"
+    try:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=UPDATE_TIMEOUT_SECONDS) as response:
+            final_url = response.geturl()
+            if not final_url.startswith("https://") or (metadata and final_url != url):
+                raise UpdateError("GitHub redirected the update request to an unexpected URL.")
+            data = response.read(limit + 1)
+    except urllib.error.HTTPError as exc:
+        raise UpdateError("GitHub update request failed (HTTP {0}).".format(exc.code)) from exc
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise UpdateError("Could not reach GitHub to check or download the update.") from exc
+    if len(data) > limit:
+        raise UpdateError("GitHub's update response exceeded the download limit.")
+    return data
+
+
+def latest_skill_release() -> Tuple[str, str, str]:
+    try:
+        release = json.loads(github_update_bytes(LATEST_RELEASE_URL, 1024 * 1024, metadata=True))
+        tag = release["tag_name"]
+        version_number(tag)
+        if release["draft"] or release["prerelease"]:
+            raise UpdateError("GitHub did not return a stable release.")
+        filename = "{0}-{1}.zip".format(SKILL_NAME, tag)
+        url = "https://github.com/{0}/releases/download/{1}/{2}".format(UPDATE_REPOSITORY, tag, filename)
+        assets = [asset for asset in release["assets"] if asset["name"] == filename]
+        if len(assets) != 1 or assets[0]["browser_download_url"] != url:
+            raise UpdateError("The stable release is missing its versioned installation package.")
+        digest = assets[0].get("digest")
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise UpdateError("The stable release is missing its SHA-256 checksum.")
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise UpdateError("GitHub returned invalid release metadata.") from exc
+    return tag, url, digest[len("sha256:"):]
+
+
+def skill_directory() -> pathlib.Path:
+    return pathlib.Path(__file__).resolve().parent.parent
+
+
+def installed_skill_directory(host: str) -> Optional[pathlib.Path]:
+    if host == "workbuddy":
+        host_root = pathlib.Path.home() / ".workbuddy-ai"
+    else:
+        host_root = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex").expanduser()
+    installed = (host_root / "skills").resolve() / SKILL_NAME
+    if not installed.is_symlink() and skill_directory() == installed:
+        return installed
+    return None
+
+
+@contextlib.contextmanager
+def skill_update_lock(state_dir: pathlib.Path):
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with (state_dir / "update.lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise UpdateError("Another IntelAlloc update check or installation is in progress.") from exc
+        yield
+
+
+def check_skill_update(state_dir: pathlib.Path, directory: pathlib.Path, *, force: bool) -> Optional[str]:
+    cache = state_dir / "update-check.json"
+    with skill_update_lock(state_dir):
+        now = time.time()
+        cached = load_json(cache, {})
+        checked_at = cached.get("checked_at") if isinstance(cached, dict) else None
+        if not force and type(checked_at) in (int, float) and 0 <= now - checked_at < UPDATE_CHECK_INTERVAL:
+            return None
+        save_json_private(cache, {"checked_at": now})
+        tag, _, _ = latest_skill_release()
+        return tag if version_number(tag) > version_number(skill_version(directory)) else None
+
+
+def automatic_update_notice(host: str) -> None:
+    try:
+        directory = installed_skill_directory(host)
+        if directory is not None:
+            tag = check_skill_update(config_dir(host), directory, force=False)
+            if tag is not None:
+                print("SKILL_UPDATE_AVAILABLE=" + tag, file=sys.stderr)
+    except (UpdateError, OSError):
+        # A release check must not affect image requests or their result.
+        return
+
+
+def command_check_update(args: argparse.Namespace) -> int:
+    host = resolve_runtime_context(args)["host"]
+    directory = skill_directory()
+    try:
+        tag = check_skill_update(config_dir(host), directory, force=True)
+    except OSError as exc:
+        raise UpdateError("Could not save the update check for this host.") from exc
+    print("SKILL_VERSION=" + skill_version(directory))
+    if tag is not None:
+        print("SKILL_UPDATE_AVAILABLE=" + tag)
+    else:
+        print("SKILL_UPDATE_STATUS=up-to-date")
+    return 0
+
+
+def stage_skill_update(data: bytes, stage: pathlib.Path, tag: str) -> pathlib.Path:
+    required = {
+        "VERSION", "SKILL.md", "USAGE.md", "agents/openai.yaml", "scripts/intelalloc_image.py",
+    }
+    seen = set()
+    files = set()
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = archive.infolist()
+            if sum(member.file_size for member in members) > MAX_UPDATE_BYTES:
+                raise UpdateError("The unpacked update exceeded the size limit.")
+            for member in members:
+                parts = member.filename.rstrip("/").split("/")
+                file_type = stat.S_IFMT(member.external_attr >> 16)
+                key = member.filename.rstrip("/").casefold()
+                if (
+                    parts[0] != SKILL_NAME
+                    or (len(parts) == 1 and not member.is_dir())
+                    or any(
+                        not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", part)
+                        or part.endswith(".")
+                        or pathlib.PureWindowsPath(part).is_reserved()
+                        for part in parts
+                    )
+                    or key in seen
+                    or file_type not in (0, stat.S_IFDIR if member.is_dir() else stat.S_IFREG)
+                ):
+                    raise UpdateError("The release ZIP contains an unsafe or duplicate entry.")
+                seen.add(key)
+                destination = stage.joinpath(*parts)
+                if member.is_dir():
+                    destination.mkdir(parents=True, exist_ok=True)
+                else:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(member) as source, destination.open("xb") as output:
+                        shutil.copyfileobj(source, output)
+                    files.add("/".join(parts[1:]))
+    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
+        raise UpdateError("Could not unpack the release ZIP.") from exc
+    staged = stage / SKILL_NAME
+    if not required.issubset(files) or skill_version(staged) != tag:
+        raise UpdateError("The installation package is incomplete or its version does not match the release.")
+    return staged
+
+
+def replace_installed_skill(installed: pathlib.Path, data: bytes, tag: str) -> None:
+    workspace = pathlib.Path(tempfile.mkdtemp(prefix=".intelalloc-image-update-", dir=installed.parent))
+    backup = workspace / "previous"
+    keep_backup = False
+    try:
+        staged = stage_skill_update(data, workspace, tag)
+        try:
+            os.replace(installed, backup)
+            os.replace(staged, installed)
+        except BaseException:
+            if backup.exists() and not installed.exists():
+                try:
+                    os.replace(backup, installed)
+                except OSError as exc:
+                    keep_backup = True
+                    raise UpdateError("Could not restore the previous installation. Backup: " + str(backup)) from exc
+            raise
+    finally:
+        if not keep_backup:
+            shutil.rmtree(workspace, ignore_errors=True)
+
+
+def command_update(args: argparse.Namespace) -> int:
+    confirmed_version = version_number(args.version)
+    host = resolve_runtime_context(args)["host"]
+    directory = installed_skill_directory(host)
+    if directory is None:
+        raise UpdateError("Run the update command from the current host's installed skill.")
+    try:
+        with skill_update_lock(config_dir(host)):
+            tag, url, digest = latest_skill_release()
+            if tag != args.version:
+                raise UpdateError("GitHub now reports {0}. Confirm that version before updating.".format(tag))
+            if confirmed_version <= version_number(skill_version(directory)):
+                raise UpdateError("The confirmed version is already installed or older than the installed version.")
+            data = github_update_bytes(url, MAX_UPDATE_BYTES)
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise UpdateError("The download did not match GitHub's SHA-256 checksum.")
+            replace_installed_skill(directory, data, tag)
+    except OSError as exc:
+        raise UpdateError("Could not update the installed skill. Run from outside its folder and retry.") from exc
+    print("SKILL_UPDATED=" + tag)
+    print("Refresh or restart Codex or WorkBuddy to load the updated skill.")
+    return 0
 
 
 def string_value(value: Any) -> str:
@@ -1892,6 +2137,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("help", help="Show common image settings and commands.")
     p.set_defaults(func=command_help)
 
+    p = sub.add_parser("check-update", help="Check GitHub for a newer skill release now.")
+    add_runtime_options(p)
+    p.set_defaults(func=command_check_update)
+
+    p = sub.add_parser("update", help="Install the skill release you confirmed.")
+    p.add_argument("--version", required=True)
+    add_runtime_options(p)
+    p.set_defaults(func=command_update)
+
     p = sub.add_parser("configure", help="Save local API key and defaults.")
     p.add_argument("--api-key")
     p.add_argument("--default-size", help="Save auto or a WIDTHxHEIGHT default size.")
@@ -1959,7 +2213,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         if getattr(args, "limit", None) is not None and args.limit <= 0:
             raise CliError("--limit must be positive.")
-        return int(args.func(args))
+        status = int(args.func(args))
+        if status == 0 and args.command in ("generate", "edit", "batch-edit"):
+            automatic_update_notice(resolve_runtime_context(args)["host"])
+        return status
     except ApiResponseError as exc:
         if exc.status is not None:
             print("HTTP {0}".format(exc.status), file=sys.stderr)
